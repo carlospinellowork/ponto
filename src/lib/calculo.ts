@@ -1,5 +1,6 @@
 import type { Config, Dados, Registro } from './tipos'
-import { diaDaSemana, paraMinutos } from './tempo'
+import { dataISO, deISO, diaDaSemana, paraMinutos } from './tempo'
+import { nomeFeriado } from './feriados'
 
 export interface ResultadoDia {
   data: string
@@ -16,6 +17,8 @@ export interface ResultadoDia {
   saldoMin: number | null
   /** Dia útil sem nenhum registro (não entra no banco) */
   semRegistro: boolean
+  /** Nome do feriado, quando os feriados automáticos estão ligados */
+  feriado: string | null
 }
 
 /**
@@ -48,8 +51,20 @@ function somaPares(t: number[]): { fechado: number; pares: number } {
   return { fechado, pares }
 }
 
-function esperadoDoDia(data: string, config: Config): number {
-  return config.diasUteis.includes(diaDaSemana(data)) ? config.jornadaMin : 0
+/** Jornada configurada para um dia da semana (0 = domingo), ignorando feriados */
+export function jornadaDaSemana(dia: number, config: Config): number {
+  if (!config.diasUteis.includes(dia)) return 0
+  return config.jornadaDia?.[String(dia)] ?? config.jornadaMin
+}
+
+export function feriadoDoDia(data: string, config: Config): string | null {
+  return config.feriadosAuto ? nomeFeriado(data, config.feriadosFacultativos) : null
+}
+
+/** Jornada esperada na data: zero em folga fixa e feriado */
+export function esperadoDoDia(data: string, config: Config): number {
+  if (feriadoDoDia(data, config)) return 0
+  return jornadaDaSemana(diaDaSemana(data), config)
 }
 
 /** Desconto do almoço no modo entrada/saída: só com um único par e se o dia passou do limite */
@@ -60,20 +75,21 @@ function descontoAlmoco(reg: Registro, config: Config, pares: number, brutoMin: 
 }
 
 export function calcularDia(data: string, registro: Registro | undefined, config: Config): ResultadoDia {
-  const util = config.diasUteis.includes(diaDaSemana(data))
+  const feriado = feriadoDoDia(data, config)
+  const util = config.diasUteis.includes(diaDaSemana(data)) && !feriado
   const esperadoUtil = esperadoDoDia(data, config)
 
   if (!registro) {
     return {
       data, util, esperadoMin: esperadoUtil, trabalhadoMin: 0, almocoDescontadoMin: 0,
-      completo: false, saldoMin: null, semRegistro: util,
+      completo: false, saldoMin: null, semRegistro: util, feriado,
     }
   }
 
   if (registro.tipo === 'folga') {
     return {
       data, registro, util, esperadoMin: esperadoUtil, trabalhadoMin: 0, almocoDescontadoMin: 0,
-      completo: true, saldoMin: -esperadoUtil, semRegistro: false,
+      completo: true, saldoMin: -esperadoUtil, semRegistro: false, feriado,
     }
   }
 
@@ -87,7 +103,7 @@ export function calcularDia(data: string, registro: Registro | undefined, config
 
   return {
     data, registro, util, esperadoMin: esperado, trabalhadoMin: trabalhado, almocoDescontadoMin: almoco,
-    completo, saldoMin: completo ? trabalhado - esperado : null, semRegistro: false,
+    completo, saldoMin: completo ? trabalhado - esperado : null, semRegistro: false, feriado,
   }
 }
 
@@ -171,4 +187,92 @@ export function resumir(dias: ResultadoDia[], hoje?: string): ResumoPeriodo {
     if (d.registro?.tipo === 'folga') r.folgas++
   }
   return r
+}
+
+function somarDias(iso: string, n: number): string {
+  const d = deISO(iso)
+  d.setDate(d.getDate() + n)
+  return dataISO(d)
+}
+
+export interface ResumoSemana {
+  /** Segunda-feira da semana */
+  inicio: string
+  fim: string
+  /** Fechado nos dias anteriores + o que já foi feito hoje */
+  trabalhadoMin: number
+  /** Jornada da semana inteira (descontando feriados e folgas usando o banco) */
+  esperadoMin: number
+  /** Dias com jornada que ainda vêm depois de hoje */
+  diasRestantes: number
+}
+
+/** Semana de segunda a domingo que contém `hoje`. `hojeAgoraMin` = trabalhado até agora no dia em andamento. */
+export function resumoSemana(dados: Dados, hoje: string, hojeAgoraMin = 0): ResumoSemana {
+  const dow = diaDaSemana(hoje)
+  const inicio = somarDias(hoje, -((dow + 6) % 7))
+  const r: ResumoSemana = { inicio, fim: somarDias(inicio, 6), trabalhadoMin: 0, esperadoMin: 0, diasRestantes: 0 }
+  for (let i = 0; i < 7; i++) {
+    const data = somarDias(inicio, i)
+    const reg = dados.registros[data]
+    const dia = calcularDia(data, reg, dados.config)
+    if (reg?.tipo !== 'folga') r.esperadoMin += dia.esperadoMin
+    if (data < hoje && dia.saldoMin !== null && reg?.tipo !== 'folga') r.trabalhadoMin += dia.trabalhadoMin
+    if (data === hoje) r.trabalhadoMin += dia.completo ? dia.trabalhadoMin : hojeAgoraMin
+    if (data > hoje && dia.esperadoMin > 0 && reg?.tipo !== 'folga') r.diasRestantes++
+  }
+  return r
+}
+
+export interface PlanoFolga {
+  /** Horas que a folga (e outras folgas já marcadas até ela) vão consumir */
+  precisaMin: number
+  /** Banco hoje (só dias até hoje) */
+  bancoMin: number
+  /** O que falta juntar; 0 = já dá */
+  faltaMin: number
+  /** Dias de trabalho até a véspera para juntar a diferença */
+  diasParaJuntar: number
+  /** Minutos extras por dia (arredondado para cima) */
+  porDiaMin: number
+  /** A data escolhida não tem jornada (folga fixa ou feriado) */
+  diaSemJornada: boolean
+}
+
+/** Quanto precisa trabalhar a mais por dia, de amanhã (ou hoje, se ainda não fechou) até a véspera, para folgar em `alvo`. */
+export function planejarFolga(dados: Dados, hoje: string, alvo: string): PlanoFolga {
+  const { config } = dados
+  const banco = saldoBanco(dados, hoje)
+  let precisa = esperadoDoDia(alvo, config)
+  let dias = 0
+  const hojeFechado = calcularDia(hoje, dados.registros[hoje], config).saldoMin !== null
+  for (let d = hojeFechado ? somarDias(hoje, 1) : hoje; d < alvo; d = somarDias(d, 1)) {
+    const reg = dados.registros[d]
+    if (reg?.tipo === 'folga') { if (d > hoje) precisa += esperadoDoDia(d, config); continue }
+    if (esperadoDoDia(d, config) > 0) dias++
+  }
+  const falta = Math.max(0, precisa - banco)
+  return {
+    precisaMin: precisa, bancoMin: banco, faltaMin: falta, diasParaJuntar: dias,
+    porDiaMin: falta > 0 && dias > 0 ? Math.ceil(falta / dias) : 0,
+    diaSemJornada: esperadoDoDia(alvo, config) === 0,
+  }
+}
+
+export type Pendencia =
+  | { tipo: 'sem_saida'; data: string; batidas: string[] }
+  | { tipo: 'sem_registro'; data: string }
+
+/** Dias anteriores a hoje (últimos `janela` dias, a partir do início) com batida faltando ou sem registro. Mais recente primeiro. */
+export function pendencias(dados: Dados, hoje: string, janela = 7): Pendencia[] {
+  const out: Pendencia[] = []
+  for (let i = 1; i <= janela; i++) {
+    const data = somarDias(hoje, -i)
+    if (data < dados.config.inicio) break
+    const reg = dados.registros[data]
+    const dia = calcularDia(data, reg, dados.config)
+    if (reg && reg.tipo !== 'folga' && reg.batidas.length % 2 === 1) out.push({ tipo: 'sem_saida', data, batidas: reg.batidas })
+    else if (dia.semRegistro) out.push({ tipo: 'sem_registro', data })
+  }
+  return out
 }

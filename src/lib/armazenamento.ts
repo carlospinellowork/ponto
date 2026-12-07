@@ -13,6 +13,12 @@ export function configPadrao(): Config {
     almocoAcimaDeMin: 6 * 60,
     saldoInicialMin: 0,
     inicio: dataISO(new Date()),
+    jornadaDia: {},
+    feriadosAuto: true,
+    feriadosFacultativos: false,
+    tema: 'auto',
+    letraGrande: false,
+    configurado: false,
   }
 }
 

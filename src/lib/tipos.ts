@@ -28,6 +28,20 @@ export interface Config {
   saldoInicialMin: number
   /** Dias antes desta data são ignorados no banco. AAAA-MM-DD */
   inicio: string
+  /** Jornada própria de um dia da semana (chave "0".."6"); sem chave = jornadaMin */
+  jornadaDia: Record<string, number>
+  /** Feriados nacionais contam como dia sem jornada */
+  feriadosAuto: boolean
+  /** Inclui Carnaval (seg e ter) e Corpus Christi, que são ponto facultativo */
+  feriadosFacultativos: boolean
+  tema: 'auto' | 'claro' | 'escuro'
+  letraGrande: boolean
+  /** false até terminar o primeiro acesso guiado */
+  configurado: boolean
+  /** Último backup salvo (AAAA-MM-DD) */
+  ultimoBackup?: string
+  /** Não lembrar do backup antes desta data */
+  lembreteBackupApos?: string
 }
 
 export interface Dados {

@@ -2,11 +2,15 @@
 
 Controle de jornada e banco de horas que roda no celular (PWA). Os dados ficam só no aparelho.
 
-- Bater entrada e saída (ou 4 batidas, com almoço)
-- Jornada configurável (padrão 7h20, seg a dom com folga na sexta = 44h/semana)
+- Primeiro acesso guiado (4 perguntas) e textos em linguagem simples, com ajuda "?" nos termos
+- Bater chegada e saída (ou 4 batidas, com almoço), com anel de progresso e "Desfazer"
+- Jornada por dia da semana (padrão 7h20, seg a dom com folga na sexta = 44h/semana)
 - Banco de horas: o que passar num dia compensa no outro; folga usando o banco desconta a jornada
-- Previsão da saída do dia e da saída que zera o banco
-- Exporta Excel por mês ou período; backup e restauração em JSON
+- Feriados nacionais automáticos (Carnaval e Corpus Christi opcionais)
+- Aviso de batida esquecida, resumo da semana e planejador de folga
+- Calendário colorido e gráfico do banco no mês
+- Excel por mês ou período, resumo por WhatsApp, cópia de segurança com lembrete mensal
+- Tema claro/escuro e letras maiores
 
 ## Rodar
 

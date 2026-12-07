@@ -8,8 +8,10 @@ const ROTULO_TIPO = { trabalho: 'Trabalho', folga: 'Folga (banco)', abonado: 'Fe
 function situacao(r: ResultadoDia): string {
   if (r.registro) {
     if (r.registro.tipo === 'trabalho' && !r.completo) return 'Incompleto'
+    if (r.feriado && r.registro.tipo === 'trabalho') return `Trabalho no feriado (${r.feriado})`
     return ROTULO_TIPO[r.registro.tipo]
   }
+  if (r.feriado) return `Feriado: ${r.feriado}`
   return r.util ? 'Sem registro' : 'Folga fixa'
 }
 
@@ -65,7 +67,7 @@ export function gerarExcel(dados: Dados, de: string, ate: string): Blob {
   const res = resumir(dias.filter((d) => d.data >= config.inicio), dataISO(new Date()))
   const resumo: (XLSX.CellObject | string | number)[][] = [
     ['Período', `${dataBR(de)} a ${dataBR(ate)}`],
-    ['Jornada por dia útil', formatarMin(config.jornadaMin)],
+    ['Jornada padrão por dia', formatarMin(config.jornadaMin)],
     ['Dias fechados', res.diasFechados],
     ['Folgas usando o banco', res.folgas],
     ['Dias úteis sem registro', res.diasSemRegistro],
